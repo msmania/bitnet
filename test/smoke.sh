@@ -49,6 +49,24 @@ ip = socket.gethostbyname(socket.gethostname())
 s = socket.socket(); s.settimeout(2)
 sys.exit(0 if s.connect_ex((ip, 10000)) != 0 else 1)"
 
+echo "--- model output is sane (raw completion, no chat template involved)"
+completion="$(docker exec "${name}" python -c "
+import json, urllib.request
+req = urllib.request.Request(
+    'http://127.0.0.1:10000/completion',
+    data=json.dumps({'prompt': 'The capital of France is',
+                     'n_predict': 8, 'temperature': 0}).encode(),
+    headers={'Content-Type': 'application/json'})
+for _ in range(60):
+    try:
+        print(json.load(urllib.request.urlopen(req, timeout=120))['content'])
+        break
+    except OSError:
+        import time; time.sleep(2)
+")"
+echo "completion: ${completion}"
+grep -q "Paris" <<< "${completion}"
+
 echo "--- rejects unauthenticated requests and sign-ups"
 code="$(curl -s -o /dev/null -w '%{http_code}' "${base}/api/models")"
 [[ "${code}" == "401" || "${code}" == "403" ]]
@@ -72,10 +90,13 @@ done
 [[ -n "${model}" ]]
 echo "model: ${model}"
 
-curl -fsS -X POST "${base}/api/chat/completions" \
+# Same question through Open WebUI and the chat template, at temperature 0.
+answer="$(curl -fsS -X POST "${base}/api/chat/completions" \
   -H "Authorization: Bearer ${token}" -H 'Content-Type: application/json' \
-  -d "{\"model\":\"${model}\",\"stream\":false,\"max_tokens\":16,
-       \"messages\":[{\"role\":\"user\",\"content\":\"Say hello.\"}]}" \
-  | jq -er '.choices[0].message.content'
+  -d "{\"model\":\"${model}\",\"stream\":false,\"max_tokens\":32,\"temperature\":0,
+       \"messages\":[{\"role\":\"user\",\"content\":\"What is the capital of France?\"}]}" \
+  | jq -er '.choices[0].message.content')"
+echo "chat answer: ${answer}"
+grep -q "Paris" <<< "${answer}"
 
 echo "OK"

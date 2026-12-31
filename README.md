@@ -32,6 +32,7 @@ an Open WebUI admin can run Python on the server. See [Security](#security).
 | `PORT` | `8080` | Open WebUI port. |
 | `BACKEND_PORT` | `10000` | llama-server port (loopback only). |
 | `CTX_SIZE` | `2048` | llama-server context size. |
+| `CHAT_TEMPLATE_FILE` | `/app/BitNet/chat-template.jinja` | Jinja chat template passed to llama-server. |
 | `DATA_DIR` | `/data` | Open WebUI database, uploads and secret key. Mount a volume to keep them. |
 
 Any other [Open WebUI environment variable](https://docs.openwebui.com/getting-started/env-configuration)
@@ -50,11 +51,23 @@ docker build -t bitnet .
 | `OPEN_WEBUI_VERSION` | `0.14.3` | Open WebUI release from PyPI. |
 | `MODEL_REPO`, `MODEL_FILE`, `MODEL_REVISION` | BitNet-b1.58-2B-4T-gguf, `ggml-model-i2_s.gguf`, `main` | Model baked into the image. |
 | `GGML_NATIVE` | `OFF` | `ON` tunes llama-server for the build machine's CPU; `OFF` targets any AVX2 CPU. |
+| `ARM_ARCH` | `armv8.2-a+dotprod` | arm64 only: `-march` for llama-server. Needs a CPU with dot-product (Raspberry Pi 5, Graviton2+, Apple silicon; not Raspberry Pi 4). |
 | `PYTHON_IMAGE` | `python:3.12` | Base image. Open WebUI does not support Python 3.13+ yet. |
 
 Pushes to `main` and `v*` tags publish `ghcr.io/msmania/bitnet` through
 [GitHub Actions](.github/workflows/docker.yml), after the smoke test passes.
 The image is built for linux/amd64 and linux/arm64, each on a native runner.
+
+## Patches and chat template
+
+microsoft/BitNet at the pinned commit produces wrong output for this model, so
+the build applies [patches](patches/README.md) to its llama.cpp submodule that
+upstream has not merged yet.
+
+The chat template embedded in the GGUF does not match the model either.
+`chat-template.jinja` is the template from `tokenizer_config.json` in
+[microsoft/bitnet-b1.58-2B-4T](https://huggingface.co/microsoft/bitnet-b1.58-2B-4T)
+and is passed to llama-server explicitly.
 
 ## Security
 
