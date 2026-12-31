@@ -16,6 +16,9 @@ ARG MODEL_REVISION=main
 # OFF builds for a generic AVX2 CPU, so the image runs on machines other than
 # the one that built it. Set to ON to tune for the build machine's CPU.
 ARG GGML_NATIVE=OFF
+# arm64 only (ignored when GGML_NATIVE=ON). The I2_S kernels are only correct
+# on ARM when built with the dot-product extension.
+ARG ARM_ARCH=armv8.2-a+dotprod
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
@@ -29,11 +32,19 @@ RUN git init -q . \
   && git checkout -q FETCH_HEAD \
   && git submodule update --init --recursive --depth 1
 
+# Fixes that upstream has not merged yet; see patches/README.md.
+COPY patches/ /patches/
+RUN cd 3rdparty/llama.cpp && git apply --verbose /patches/*.patch
+
 # Only llama-server is needed at runtime; link it statically so that it is the
 # single artifact to copy. Its own web UI is left out: Open WebUI is the front
 # end, and the UI assets llama.cpp would download at build time no longer match
 # this llama.cpp revision.
-RUN cmake -B build \
+RUN case "$(uname -m)" in \
+    aarch64|arm64) arch_flags="-DGGML_CPU_ARM_ARCH=${ARM_ARCH}" ;; \
+    *) arch_flags="" ;; \
+  esac \
+  && cmake -B build \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER=clang \
     -DCMAKE_CXX_COMPILER=clang++ \
@@ -45,6 +56,7 @@ RUN cmake -B build \
     -DLLAMA_BUILD_COMMON=ON \
     -DLLAMA_BUILD_TOOLS=ON \
     -DLLAMA_BUILD_SERVER=ON \
+    ${arch_flags} \
   && cmake --build build --target llama-server -j "$(nproc)"
 
 # The published GGUF is already in i2_s format, so no conversion is needed.
@@ -66,15 +78,19 @@ RUN pip install --no-cache-dir \
     --extra-index-url https://download.pytorch.org/whl/cpu \
     "open-webui==${OPEN_WEBUI_VERSION}"
 
+# Open WebUI rewrites files in its static directory at startup.
 RUN useradd --create-home --uid 1000 app \
   && mkdir -p /data /app/BitNet/models \
-  && chown app:app /data
+  && chown app:app /data \
+  && chown -R app:app "$(python -c "import importlib.util as u; print(u.find_spec('open_webui').submodule_search_locations[0])")/static"
 
 COPY --from=builder /app/BitNet/build/bin/llama-server /app/BitNet/
 COPY --from=builder /models/${MODEL_FILE} /app/BitNet/models/
+COPY chat-template.jinja /app/BitNet/
 COPY --chmod=755 entrypoint.sh /app/
 
 ENV MODEL_PATH=/app/BitNet/models/${MODEL_FILE}
+ENV CHAT_TEMPLATE_FILE=/app/BitNet/chat-template.jinja
 ENV BACKEND_PORT=10000
 ENV PORT=8080
 ENV CTX_SIZE=2048
