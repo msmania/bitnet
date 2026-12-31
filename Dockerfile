@@ -30,7 +30,9 @@ RUN git init -q . \
   && git submodule update --init --recursive --depth 1
 
 # Only llama-server is needed at runtime; link it statically so that it is the
-# single artifact to copy.
+# single artifact to copy. Its own web UI is left out: Open WebUI is the front
+# end, and the UI assets llama.cpp would download at build time no longer match
+# this llama.cpp revision.
 RUN cmake -B build \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER=clang \
@@ -38,6 +40,8 @@ RUN cmake -B build \
     -DGGML_NATIVE=${GGML_NATIVE} \
     -DBUILD_SHARED_LIBS=OFF \
     -DLLAMA_OPENSSL=OFF \
+    -DLLAMA_BUILD_UI=OFF \
+    -DLLAMA_USE_PREBUILT_UI=OFF \
     -DLLAMA_BUILD_COMMON=ON \
     -DLLAMA_BUILD_TOOLS=ON \
     -DLLAMA_BUILD_SERVER=ON \
