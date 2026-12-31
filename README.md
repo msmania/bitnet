@@ -54,7 +54,7 @@ docker build -t bitnet .
 
 Pushes to `main` and `v*` tags publish `ghcr.io/msmania/bitnet` through
 [GitHub Actions](.github/workflows/docker.yml), after the smoke test passes.
-The image is built for linux/amd64.
+The image is built for linux/amd64 and linux/arm64, each on a native runner.
 
 ## Security
 
